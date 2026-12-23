@@ -1,0 +1,36 @@
+# Qwen-VL variants (<= 8B parameters) available in the local HF cache; original pretrained weights only.
+# Revisions are the cached snapshot commits (verified complete: every safetensors shard present, sizes match index).
+# Qwen3-VL-4B / Qwen3-VL-32B: not included (4B not obtainable here: the Artifactory HF mirror rejects Qwen/* repos;
+# 32B excluded by decision). GPU layout (replicas x GPUs) is resolved per run from the weights (config.yaml gpus).
+
+models:
+  qwen2_vl_2b:
+    hf_id: Qwen/Qwen2-VL-2B-Instruct
+    revision: 895c3a49bc3fa70a340399125c650a463535e71c
+    family: qwen2_vl
+    architecture: Qwen2VLForConditionalGeneration
+    params_billion: 2.2
+  qwen2_5_vl_3b:
+    hf_id: Qwen/Qwen2.5-VL-3B-Instruct
+    revision: 66285546d2b821cf421d4f5eb2576359d3770cd3
+    family: qwen2_5_vl
+    architecture: Qwen2_5_VLForConditionalGeneration
+    params_billion: 3.8
+  qwen2_vl_7b:
+    hf_id: Qwen/Qwen2-VL-7B-Instruct
+    revision: eed13092ef92e448dd6875b2a00151bd3f7db0ac
+    family: qwen2_vl
+    architecture: Qwen2VLForConditionalGeneration
+    params_billion: 8.3
+  qwen2_5_vl_7b:
+    hf_id: Qwen/Qwen2.5-VL-7B-Instruct
+    revision: cc594898137f460bfe9f0759e9844b3ce807cfb5
+    family: qwen2_5_vl
+    architecture: Qwen2_5_VLForConditionalGeneration
+    params_billion: 8.3
+  qwen3_vl_8b:
+    hf_id: Qwen/Qwen3-VL-8B-Instruct
+    revision: 0c351dd01ed87e9c1b53cbc748cba10e6187ff3b
+    family: qwen3_vl
+    architecture: Qwen3VLForConditionalGeneration
+    params_billion: 8.8

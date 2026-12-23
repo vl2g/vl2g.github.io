@@ -1,0 +1,23 @@
+# Validated in the `autoeval_internvl` conda env (Python 3.9.23) on 4x Tesla V100-SXM2-16GB (sm_70), driver 580.178.04.
+# Install: NO_PROXY="$NO_PROXY,.blob.core.windows.net" no_proxy="$NO_PROXY" pip install -r requirements.txt
+# torch 2.8.0+cu128 still ships sm_70 kernels (verified: torch.cuda.get_arch_list() contains sm_70).
+torch==2.8.0
+torchvision==0.23.0
+# cuDNN >= 9.11 has no Volta kernels
+nvidia-cudnn-cu12==9.10.2.21
+transformers==4.57.6          # Qwen2-VL / Qwen2.5-VL / Qwen3-VL classes; use_model_defaults=False required (see README)
+accelerate==1.10.1
+peft==0.10.0
+safetensors==0.7.0
+tokenizers==0.22.2
+huggingface_hub==0.36.2
+pillow==11.3.0
+opencv-python==4.11.0.86
+numpy==1.26.4
+pydantic==2.13.4
+PyYAML==6.0.3
+rapidfuzz==3.13.0             # same Levenshtein implementation as the PaddleOCR baseline
+# tests and analysis notebook
+pytest==8.4.2
+pandas==2.3.3
+matplotlib==3.9.4

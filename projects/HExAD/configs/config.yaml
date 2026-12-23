@@ -1,0 +1,139 @@
+# HExAD Qwen-VL OCR benchmark configuration.
+#
+# Everything here is identical for every model and every experiment (zero-shot and fine-tuned, P0 and P1).
+# Model-specific values live in models.yaml, the experiment matrix in experiments.yaml, fine-tuning in training.yaml.
+# Relative paths resolve against the repository root. Schema-validated (unknown keys fail).
+
+project:
+  name: hexad_ocr
+  output_root: outputs
+  seed: 42
+  log_level: INFO
+
+data:                                   # read-only inputs
+  image_root: data/images                    # <root>/<split>/<sheet_id><side>.jpg
+  gt_root: data/annotations                  # <root>/<split>/<sheet_id>.json
+  sheet_manifest: data/manifests/sheet_manifest.csv
+  image_manifest: data/manifests/image_manifest.csv
+  sides: [A, B]                         # image order inside the single request, and A+B pairing
+  image_extensions: [.jpg, .jpeg, .png]
+  protected_splits: [test]              # inference/evaluation only with --final; never used by training
+  sample_seed: 42                       # seeded per-split cap for smoke runs (--max-sheets)
+
+ground_truth:
+  question_key: question
+  answer_key: answer
+  empty_answer_tokens: [na]             # "na" = unanswered box -> contributes no reference text
+
+prompt:                                 # ONE universal prompt for every model, zero-shot and fine-tuned
+  path: prompts/hexad_universal_v1.txt
+  version: hexad_universal_v1
+  expected_sha256: ffe6059d03b9cd1c8a50eb3b14c98023963ed271190b7335835e13795f1da214   # prompt content hash; mismatch aborts the run
+  placeholder_marker: "[PLACEHOLDER]"   # runs refuse a prompt containing this unless --allow-placeholder-prompt
+  side_labels: {A: "Side-A:", B: "Side-B:"}   # text placed before each page image in the user turn
+  system_message: null                  # null = chat-template default (Qwen2/2.5 insert one, Qwen3 does not)
+
+image_input:                            # model-internal resize (mandatory, enabled for P0 and P1)
+  min_pixels: 200704                    # = 256*28^2 = 196*32^2 (exact for both patch grids)
+  max_pixels: 1605632                   # = 2048*28^2 = 1568*32^2 per page image; asserted from image_grid_thw
+
+preprocessing:                          # THE ONLY ablation: P0 vs P1. P1 is frozen; never tuned.
+  profiles:
+    P0: {deskew: false, denoise: false, contrast: false}   # decoded RGB image passed unchanged
+    P1: {deskew: true, denoise: true, contrast: true}      # fixed order: deskew -> denoise -> contrast
+  deskew:                               # parameters reused verbatim from the PaddleOCR "enhanced" profile
+    work_long_side: 1200
+    max_angle_deg: 10.0
+    coarse_step_deg: 0.5
+    fine_step_deg: 0.05
+    min_angle_deg: 0.2
+  denoise:
+    method: median
+    median_ksize: 3
+  contrast:
+    method: clahe                       # CLAHE on the LAB L channel (colour preserved)
+    clip_limit: 2.0
+    tile_grid_size: 8
+
+generation:                             # deterministic decoding, identical for every model
+  max_new_tokens: 2048
+  do_sample: false
+  num_beams: 1
+  repetition_penalty: 1.0               # overrides model defaults (Qwen2.5-VL ships 1.05)
+
+gpus:                                   # every VLM experiment uses exactly these 4 GPUs (one experiment at a time)
+  ids: [0, 1, 2, 3]
+  strategy: auto                        # auto | data_parallel | model_parallel
+                                        # auto: smallest GPU group (1, 2, 4) that fits one replica, as many replicas as
+                                        # fit in 4 GPUs (2B/3B -> 4 x 1 GPU; 7-8B -> 2 x 2 GPUs). Never quantises/offloads
+  groups_of_2: [[0, 1], [2, 3]]         # 2-GPU replicas use NVLink pairs (nvidia-smi topo -m)
+  per_gpu_reserve_gib: 0.75             # CUDA context + allocator slack per GPU
+  inference_headroom_gib: 4.0           # activations + KV cache per replica, per answer sheet in a batch
+  training_headroom_gib: 7.0            # activations (gradient checkpointing) + LoRA/optimizer per training replica
+  idle_memory_mib: 1024                 # a GPU using more before launch is busy -> the run is refused
+  release_timeout_s: 120                # after an experiment, wait this long for all GPU memory to be released
+
+inference:                              # scheduling only; outputs depend on batch_size (fingerprinted), nothing else
+  batch_size: 1                         # answer sheets per forward pass. 1 = frozen protocol; >1 pads (left) and can
+                                        # change FP16 numerics -> must be identical for every experiment
+  max_task_attempts: 3                  # a sheet whose worker crashed is re-queued up to this many times
+  max_worker_restarts: 2                # crashed workers restarted per experiment
+  worker_backend: process               # process (spawn, one per GPU group) | thread (tests only)
+
+output_schema:                          # contract between prompt, model output, training targets and parser
+  version: hexad_sheet_json_v2
+  root_key: answers                     # {"answers": [{"question": str, "answer": str}, ...]}
+  question_key: question
+  answer_key: answer
+
+postprocessing:                         # ONE fixed pipeline; no ablations, no correction of any kind
+  strip_code_fences: true               # ```json ... ``` wrapper removed before parsing
+  extract_outer_braces: true            # fall back to the first '{' .. last '}' span
+  unicode_form: NFC
+  empty_answer_tokens: [na]             # case-insensitive; "" and these mean "unanswered"
+  answer_separator: " "                 # handwritten answers joined in question order
+  repair_json: true                     # REVIEW C2: string-aware syntax repair when the strict parse fails
+  salvage_items: true                   # REVIEW C2: then keep every complete question/answer object
+  salvage_max_identical_items: 2        # a 3rd identical (question, answer) pair = repetition loop -> stop salvage
+
+evaluation:
+  normalization:                        # applied identically to prediction and reference
+    unicode_form: NFC
+    remove_zero_width: true             # ZWSP, ZWNJ, ZWJ, WJ, BOM
+    collapse_whitespace: true
+  failure_policy: empty_prediction      # invalid JSON / missing prediction -> empty hypothesis; never dropped
+  require_complete: true                # evaluation aborts if a selected sheet has no raw prediction
+  bootstrap:
+    n_resamples: 1000
+    confidence: 0.95
+    seed: 42
+  diagnostics:                          # evaluation-only language-prior checks (REVIEW C1); never change the primary metric
+    prior_source_split: train           # no-vision reference row = modal train answer per (set, question index)
+    copy_question_marker: "लिखावट"      # printed "copy this sentence in your handwriting" questions (set S2, Q12)
+    printed_sentence_regex: "लिखिए\\s*[-–:]\\s*(.+)$"   # group 1 = the printed sentence to copy (from the GT question)
+
+runtime:                                # does not change predictions (except dtype/vision_dtype: fingerprinted)
+  dtype: float16                        # V100 (sm_70): no BF16 hardware
+  vision_dtype: float32                 # vision encoder in FP32 for every model: Qwen2.5-VL vision MLPs overflow FP16
+  attn_implementation: sdpa             # FlashAttention-2 needs sm_80+
+  sdpa_enable_gqa: false                # false: repeat K/V -> memory-efficient kernel. enable_gqa forces the O(n^2) math
+                                        # kernel on sm_70 (measured: +12 GiB, 8x slower at 5k tokens; same accuracy)
+  hf_cache_dir: ~/.cache/huggingface/hub
+  gpu_memory_limit_gib: 14.5            # per-GPU budget for device_map when a model spans several GPUs
+  gpu_lock_path: outputs/.gpu.lock      # exclusive OS-level lock: one VLM experiment (inference or training) at a time
+  max_retries: 2                        # in-worker retries per sheet (OOM: memory released before retrying)
+  retry_backoff_s: 5.0
+  warmup: true                          # one short untimed generation before timing
+  deterministic: true                   # cudnn.deterministic + deterministic cuBLAS workspace
+  cpu_threads: 8
+  nvidia_smi: nvidia-smi
+  driver_lib_dir: ""
+  preload_driver_libs: [libcuda.so.1, libnvidia-ptxjitcompiler.so.1, libnvidia-ml.so.1]   # NVML: needed by NCCL (DDP)
+  environment:
+    HF_HUB_OFFLINE: "1"
+    TRANSFORMERS_OFFLINE: "1"
+    HF_HUB_DISABLE_XET: "1"
+    TOKENIZERS_PARALLELISM: "false"
+    CUBLAS_WORKSPACE_CONFIG: ":4096:8"
+    PYTORCH_CUDA_ALLOC_CONF: "expandable_segments:True"   # avoids fragmentation OOMs with variable page sizes
+  no_proxy_append: [.blob.core.windows.net]

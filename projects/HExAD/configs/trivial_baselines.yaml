@@ -1,0 +1,7 @@
+# No images, VLMs, validation labels, or TEST answers are used to generate predictions.
+seed: 42
+expected_train_sheets: 1894
+expected_test_sheets: 270
+expected_sets: [S1, S2, S3, S4]
+# The sheet manifest includes M985, but its cleaned TRAIN annotation is absent.
+excluded_train_sheet_ids: [M985]

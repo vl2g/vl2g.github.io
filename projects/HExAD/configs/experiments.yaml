@@ -1,0 +1,31 @@
+# Experiment matrix. Experiment IDs are derived, never hand-written:
+#   zero-shot : zs_<model_key>_<P>        e.g. zs_qwen3_vl_8b_P0
+#   fine-tuned: ft_<model_key>_<YYYYMMDD_HHMMSS>_<P>  (training run folder outputs/<model_key>/<YYYYMMDD_HHMMSS>/)
+# The only factor varied within a model is the preprocessing profile (P0 vs P1).
+
+zero_shot:
+  models: [qwen2_vl_2b, qwen2_5_vl_3b, qwen2_vl_7b, qwen2_5_vl_7b, qwen3_vl_8b]
+  preprocessing: [P0, P1]
+
+model_selection:                        # which zero-shot model gets fine-tuned
+  split: val                            # never test
+  preprocessing: P0
+  metric: macro_crr                     # primary metric (higher is better); ties -> fewer parameters
+  require_full_split: true              # selection only from complete (uncapped) val runs
+
+fine_tuned:
+  preprocessing: [P0, P1]
+  training_run: null                    # "<model_key>/<YYYYMMDD_HHMMSS>"; null = the single completed (non-smoke) run
+
+queue:                                  # `python main.py run-queue`: run sequentially, one experiment at a time
+  # All P0 first (model selection and fine-tuning need only P0), then P1.
+  - {experiments: zs_qwen2_vl_2b_P0, split: val}
+  - {experiments: zs_qwen2_5_vl_3b_P0, split: val}
+  - {experiments: zs_qwen2_vl_7b_P0, split: val}
+  - {experiments: zs_qwen2_5_vl_7b_P0, split: val}
+  - {experiments: zs_qwen3_vl_8b_P0, split: val}
+  - {experiments: zs_qwen2_vl_2b_P1, split: val}
+  - {experiments: zs_qwen2_5_vl_3b_P1, split: val}
+  - {experiments: zs_qwen2_vl_7b_P1, split: val}
+  - {experiments: zs_qwen2_5_vl_7b_P1, split: val}
+  - {experiments: zs_qwen3_vl_8b_P1, split: val}

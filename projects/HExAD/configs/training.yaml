@@ -1,0 +1,37 @@
+# Fine-tuning of the zero-shot model selected on validation CER (outputs/selection/zero_shot_selection.json).
+# Gradient updates: train split only. Early stopping + checkpoint choice: validation loss. Test: never loaded.
+# Prompt, image_input, output schema and seed come from config.yaml (identical to inference).
+
+train_split: train
+val_split: val
+preprocessing: P0                       # training inputs; fine-tuned model is evaluated with P0 and P1
+base_model: null                        # null = model chosen by `select-model`; a key from models.yaml overrides
+
+lora:                                   # language-model projections only; vision tower and merger frozen
+  r: 16
+  alpha: 32
+  dropout: 0.05
+  target_modules_regex: '^model\.language_model\.layers\.\d+\.(self_attn\.(q|k|v|o)_proj|mlp\.(gate|up|down)_proj)$'
+
+optimization:
+  epochs: 5                             # upper bound; early stopping usually ends training earlier
+  learning_rate: 1.0e-4
+  weight_decay: 0.0
+  warmup_ratio: 0.03
+  lr_scheduler: cosine
+  effective_batch_sheets: 8             # answer sheets per optimizer step, summed over all DDP ranks
+  max_grad_norm: 1.0
+
+gradient_checkpointing: true
+max_seq_len: 6144                       # longer examples abort training (never silently truncated)
+
+evaluation:
+  eval_every_steps: 50                  # optimizer steps between validation-loss evaluations
+  val_max_sheets: null                  # null = full validation split for the loss
+  early_stopping_patience: 2            # evaluations without improvement before stopping
+  early_stopping_min_delta: 0.002       # absolute val-loss decrease that counts as improvement (~1 % of the ~0.2 smoke val loss)
+
+# GPUs: config.yaml gpus.ids (always all 4). DDP over replicas: 2B/3B -> 4 ranks x 1 GPU; 7-8B -> 2 ranks x 2 GPUs.
+gpu_memory_limit_gib: 11.0              # per-GPU weight budget for device_map when a replica spans several GPUs
+master_port: 29511                      # torch.distributed rendezvous (localhost)
+log_every_steps: 5

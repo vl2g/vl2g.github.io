@@ -1,0 +1,55 @@
+# Operating system and editor files
+.DS_Store
+.idea/
+.vscode/
+
+# Paper source files
+*.tex
+
+# Local environments and credentials
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+*.crt
+*.jks
+*credentials*.json
+*api_key*
+*apikey*
+*token*.txt
+secrets/
+.aws/
+.ssh/
+.kube/
+
+# Local data, model weights, and experiment outputs
+data/
+input_df/
+gt_json/
+cleaned_gt_json/
+df_model/
+df_model_helper/
+outputs/
+checkpoints/
+*.safetensors
+*.pt
+*.pth
+*.ckpt
+*.gguf
+
+# Python build and test artifacts
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+htmlcov/
+coverage.xml
+*.log
+.ipynb_checkpoints/
